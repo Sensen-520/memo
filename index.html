@@ -46,6 +46,9 @@ dialog{border:0;border-radius:20px;background:var(--card);color:var(--ink);paddi
 dialog::backdrop{background:#0008}dialog label{display:block;font-size:15px;color:var(--mute);margin-bottom:12px}
 dialog textarea,dialog input{display:block;width:100%;margin-top:4px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);padding:10px 12px;font-size:17px;min-height:46px;-webkit-appearance:none}
 dialog .row{margin-top:10px;flex-wrap:wrap}.del{color:var(--hot);margin-left:auto;padding:0 8px}
+#ok h3{font-size:20px;margin-bottom:4px}#heard{font-size:15px;color:var(--mute);margin-bottom:14px;overflow-wrap:anywhere}
+.card{border-top:1px solid var(--line);padding:12px 0}.card .row{margin-top:8px;flex-wrap:nowrap}.card input{flex:none;width:158px;margin:0;padding:10px 8px}.card small{flex:1}.card textarea{margin:0;resize:none}
+.card p{font-size:18px;font-weight:600;overflow-wrap:anywhere}.card small{color:var(--mute);font-size:15px}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + env(safe-area-inset-bottom));background:var(--ink);color:var(--bg);border-radius:14px;padding:6px 16px;display:flex;align-items:center;gap:14px;max-width:92vw;width:max-content}
 #toast span{padding:7px 0}#toast button{font-weight:700;text-decoration:underline;white-space:nowrap}
 </style></head><body><main>
@@ -60,6 +63,7 @@ dialog .row{margin-top:10px;flex-wrap:wrap}.del{color:var(--hot);margin-left:aut
 <dialog id="ed"><label>要做的事<textarea id="et" rows="2"></textarea></label><label>哪一天以前完成<input id="edt" type="date"></label>
 <div class="row"><button class="pri" id="esave">儲存</button><button class="sec" id="ecal">加到行事曆提醒</button><button class="del" id="edel">刪除</button></div>
 <div class="row"><button id="eclose">取消</button></div></dialog>
+<dialog id="ok"><h3 id="okt"></h3><div id="heard"></div><div id="okb"></div><div class="row"><button class="pri" id="oky"></button><button class="sec" id="okr">重說</button><button id="okn">取消</button></div><div class="row"><button id="oka"></button></div></dialog>
 <dialog id="bk"><label><span id="bkl"></span><textarea id="bt" rows="6"></textarea></label><div class="row"><button class="pri" id="bok"></button><button id="bclose">關閉</button></div></dialog>
 <div id="toast" role="status" hidden><span></span><button hidden>復原</button></div>
 <script>
@@ -85,6 +89,7 @@ const RULES=[
 ['(?:這[個个]?|这[個个]?)?(?:週末|周末)',(m,t)=>plus(t,7-(t.getDay()||7))],
 [N+'\\s*[個个]?'+WK+'\\s*(?:之?[後后內内]|以[內内後后])',(m,t)=>plus(t,7*num(m[1]))],
 [N+'\\s*天\\s*(?:之?[後后內内]|以[內内後后])',(m,t)=>plus(t,num(m[1]))],
+['(?:還有|还有|再過|再过|剩下?)\\s*'+N+'\\s*天',(m,t)=>plus(t,num(m[1]))],
 [N+'\\s*[號号](?![碼码線线])',(m,t)=>{const d=num(m[1]);return mk(t.getFullYear(),t.getMonth()+(d<t.getDate()?2:1),d)}]
 ];
 function mk(y,m,d){const r=new Date(y,m-1,d);return d>0&&r.getDate()===d&&(r.getMonth()-(m-1))%12===0?r:null}
@@ -94,6 +99,47 @@ function parse(s,today=mid()){
   due=iso(d);title=title.slice(0,m.index)+title.slice(m.index+m[0].length);break}
  title=title.replace(/^(?:[，,。、\s]|(?:請|请)?(?:幫我|帮我)?(?:提醒我|記得|记得|記錄|记录|記一下|记一下)|我?(?:要|得|需要)(?=\S{2}))+/,'').replace(/[，,。、\s]+$/,'').replace(/\s{2,}/g,' ');
  return{title:title||s.trim(),due}}
+// ---- 判斷一句話的意思（全部在手機裡用規則判斷，不需要網路）----
+const DATE=RULES.map(x=>x[0]).join('|'),hasDate=t=>!!parse(t).due;
+function clean(t){let p;t=t.trim().replace(/[嗯呃]+/g,'');do{p=t;t=t.replace(/^(?:[，,。、？?！!\s]|那個|那个|就是說|就是说|就是|然後|然后|還有(?![\d一二三四五六七八九十兩两幾几])|还有(?![\d一二三四五六七八九十兩两幾几])|另外|以及|比如說|比如说|我跟你說|我跟你说|欸|誒|(?:請|请)?(?:幫我|帮我)?(?:記錄|记录|記下來|记下来|記一下|记一下|新增))+/,'')
+ .replace(/(?:[，,。、？?！!\s]|啊|喔|哦|啦|吧|(?:你)?(?:要|再)?(?:記得|记得)?(?:要)?提醒我(?:一下)?|(?:幫我|帮我)(?:記|记)(?:一下|下來|下来)?)+$/,'')}while(p!==t);return t}
+function like(q){ // 找出說的是清單裡哪一件
+ const a=[...new Set(q.replace(/[\s，,。的了把要給给我]/g,''))];if(!a.length)return null;let best=null,bs=0;
+ for(const i of items){if(i.done)continue;const b=[...new Set(i.title.replace(/[\s，,。的了把要給给我]/g,''))],n=a.filter(c=>b.includes(c)).length;if(n<Math.min(2,b.length))continue;const sc=n/Math.min(a.length,b.length)*.7+n/Math.max(a.length,b.length)*.3;if(sc>bs){bs=sc;best=i}}
+ return bs>=.6?best:null}
+function news(t){
+ const fix=t.match(/^(.*?)[，,\s]*(?:啊?不對|啊?不对|說錯了?|说错了?|更正)[，,\s]*(?:應該是|应该是|是)?(.+)$/);
+ if(fix&&hasDate(fix[2])){const h=parse(clean(fix[1])),n=parse(clean(fix[2]));if(new RegExp('^(?:'+DATE+')'+END+'$').test(clean(fix[2])))n.title=h.title;return[n]}
+ const seg=t.split(/[，,。；;！!\n]|然後|然后|另外|(?:還有|还有)(?!\s*[\d一二三四五六七八九十兩两幾几])/).map(clean).filter(Boolean),out=[];let pre='',last=null;
+ for(const g of seg){const u=pre+g;if(new RegExp('^(?:'+DATE+')'+END+'$').test(u)||/^(?:我|要|記得|记得|提醒我|我要)$/.test(u)){pre=u;continue}pre='';const p=parse(u);if(!p.due)p.due=last;last=p.due;out.push(p)}
+ if(pre){const p=parse(pre);if(out.length&&p.due){out.forEach(o=>o.due=o.due||p.due)}else out.push(p)}
+ return out.length?out:[parse(t)]}
+function understand(raw){
+ const t=clean(raw);if(!t)return{k:'none'};
+ if(/(?:列出|看一下|看看|有哪些|有什麼|有什么|有甚麼|哪些事|什麼事|什么事)/.test(t)&&/(?:待辦|待办|事|完成|要做)/.test(t))
+  return{k:'list',f:/(?:還沒|还没|未|沒有?|没有?)完成/.test(t)?'todo':/(?:已經?|已经)?完成/.test(t)?'done':'todo'};
+ let m=t.match(/^(.*?)(?:改到|改成|改為|改为|延到|延後到|延后到|延期到)(.+)$/);
+ if(m){const d=parse(m[2]).due,i=like(parse(clean(m[1].replace(/^把/,''))).title);if(d&&i)return{k:'move',i,due:d}}
+ m=t.match(/^(?:刪除|删除|刪掉|删掉|取消|不用|不要)(.+)$/)||t.match(/^(?:把)?(.+?)(?:刪除|删除|刪掉|删掉|取消|不用做?了)(?:掉|了)?$/);
+ if(m){const i=like(m[1]);if(i)return{k:'del',i}}
+ if(!/(?:還沒|还没|沒有|没有|別忘|别忘|不要忘|記得|记得)/.test(t)&&!/(?:之前|以前)/.test(t)){
+  m=t.match(/^(?:我)?(?:已經|已经)?(?:完成|做完|搞定)了?(.+)$/)||t.match(/^(.+?)(?:已經|已经|都)?(?:完成|做完|弄好|搞定|處理好|处理好|辦好|办好|好)了?$/)||t.match(/^(.+)了$/);
+  if(m){const i=like(m[1].replace(/^我?(?:已經|已经)/,''));if(i)return{k:'done',i}}}
+ return{k:'add',a:news(t)}}
+let R=null;
+function show(raw,one){
+ let u=one?{k:'add',a:[parse(clean(raw)||raw)]}:understand(raw);R={raw,u};if(u.k==='none'){toast('沒聽清楚，再說一次');return}
+ if(u.k==='list'){f=u.f;$('txt').value='';hint();render();toast(f==='done'?'這些是已完成的事':'這些是還沒完成的事');$('list').scrollIntoView({behavior:'smooth'});return}
+ const B=$('okb'),n=u.k==='add'?u.a.length:0;B.textContent='';$('heard').textContent='聽到：'+raw;
+ $('okt').textContent={add:n>1?'要記這 '+n+' 件事嗎？':'要記這件事嗎？',done:'這件事完成了嗎？',del:'要刪掉這件事嗎？',move:'要改日期嗎？'}[u.k];
+ $('oky').textContent={add:'記下來',done:'打勾完成',del:'刪掉',move:'改日期'}[u.k];
+ $('oka').textContent=u.k!=='add'?'不是，當成新的事':n>1?'合成一件事':'';$('oka').hidden=u.k==='add'&&n<2;
+ if(u.k==='add')u.a.forEach((p,x)=>{const d=document.createElement('div');d.className='card';const t=document.createElement('textarea');t.rows=1;t.value=p.title;t.setAttribute('aria-label','要做的事');t.oninput=()=>p.title=t.value;
+   const w=document.createElement('div');w.className='row';const i=document.createElement('input');i.type='date';i.value=p.due||'';i.setAttribute('aria-label','哪一天以前完成');const l=document.createElement('small');const say=()=>l.textContent=p.due?lab(p.due).replace(/^.*?（/,'（'):'沒有日期';say();i.onchange=()=>{p.due=i.value||null;say()};w.append(i,l);
+   if(n>1){const x=document.createElement('button');x.textContent='不要';x.className='del';x.onclick=()=>{u.a.splice(u.a.indexOf(p),1);d.remove();if(!u.a.length)$('ok').close();else $('okt').textContent=u.a.length>1?'要記這 '+u.a.length+' 件事嗎？':'要記這件事嗎？'};w.append(x)}
+   d.append(t,w);B.append(d)});
+ else{const d=document.createElement('div');d.className='card';const p=document.createElement('p');p.textContent=u.i.title;const l=document.createElement('small');l.textContent=u.k==='move'?(u.i.due?lab(u.i.due).split('）')[0]+'） → ':'改成 ')+lab(u.due):u.i.due?lab(u.i.due):'沒有日期';d.append(p,l);B.append(d)}
+ if(!$('ok').open)$('ok').showModal();$('oky').focus()}
 // ---- 資料（只存在這支手機）----
 const KEY='memo.v1';let items=[],f='todo',cur=null,ok=true;
 try{items=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
@@ -120,12 +166,19 @@ function render(){
 let tt;function toast(m,undo){const T=$('toast');T.firstChild.textContent=m;T.lastChild.hidden=!undo;T.lastChild.onclick=()=>{undo();T.hidden=true};T.hidden=false;clearTimeout(tt);tt=setTimeout(()=>T.hidden=true,5000)}
 function tick(i){const o=i.done;i.done=o?0:Date.now();save();toast(o?'改回還沒完成':'完成了',()=>{i.done=o;save()})}
 function hint(){const v=$('txt').value.trim(),h=$('hint');h.textContent='';if(!v)return;const p=parse(v);if(p.due){const b=document.createElement('b');b.textContent=lab(p.due);h.append(b)}else h.textContent='沒有日期'}
-function add(){const v=$('txt').value.trim();if(!v){$('txt').focus();return}const p=parse(v),i={id:Date.now(),title:p.title,due:p.due,done:0};items.push(i);$('txt').value='';hint();if(f==='done')f='todo';toast('記好了',()=>{items=items.filter(x=>x!==i);save()});save()}
+let seq=0;function put(a){const N=a.filter(p=>p.title.trim()).map(p=>({id:Date.now()*10+(seq++%10),title:p.title.trim(),due:p.due||null,done:0}));if(!N.length)return;items.push(...N);$('txt').value='';hint();if(f==='done')f='todo';toast(N.length>1?'記好 '+N.length+' 件事':'記好了',()=>{items=items.filter(x=>!N.includes(x));save()});save()}
+function add(){const v=$('txt').value.trim();if(!v){$('txt').focus();return}const u=understand(v);if(u.k==='add'&&u.a.length===1)put(u.a);else show(v)}
+$('oky').onclick=()=>{const u=R.u,i=u.i;$('ok').close();$('txt').value='';hint();
+ if(u.k==='add')put(u.a);else if(u.k==='done')tick(i);
+ else if(u.k==='del'){const a=items.indexOf(i);items.splice(a,1);save();toast('已刪除',()=>{items.splice(a,0,i);save()})}
+ else{const o=i.due;i.due=u.due;save();toast('日期改好了',()=>{i.due=o;save()})}};
+$('oka').onclick=()=>show(R.raw,true);$('okn').onclick=()=>$('ok').close();$('ok').addEventListener('close',()=>{$('txt').value='';hint()});
+$('okr').onclick=()=>{$('ok').close();if(SR)$('mic').click();else $('txt').focus()};
 $('add').onclick=add;$('txt').oninput=hint;$('txt').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();add()}};
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{f=b.dataset.f;render()});
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec,say=false;
 if(SR){$('mic').hidden=false;$('mic').onclick=()=>{if(rec){rec.stop();return}
- const end=()=>{if(!rec)return;rec=null;if(say&&$('txt').value.trim())add();say=false;$('mic').classList.remove('on');$('ml').textContent='用說的'};
+ const end=()=>{if(!rec)return;rec=null;if(say&&$('txt').value.trim())show($('txt').value.trim());say=false;$('mic').classList.remove('on');$('ml').textContent='用說的'};
  try{rec=new SR();rec.lang='zh-TW';rec.interimResults=true;say=false;rec.onresult=e=>{say=true;$('txt').value=[...e.results].map(r=>r[0].transcript).join('');hint()};
  rec.onerror=e=>{if(e.error!=='aborted'&&e.error!=='no-speech')toast('這裡聽不到，請點輸入框，改用鍵盤上的麥克風');if(e.error!=='no-speech')say=false;end()};rec.onend=end;rec.start();$('mic').classList.add('on');$('ml').textContent='正在聽，說完按這裡'}
  catch(e){say=false;end();toast('請點輸入框，改用鍵盤上的麥克風')}}}
