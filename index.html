@@ -26,6 +26,7 @@ header{display:flex;align-items:flex-end;gap:14px;margin-bottom:20px}
 #hint{flex:1;font-size:15px;color:var(--mute)}#hint b{color:var(--ink)}
 .pri{background:var(--main);color:var(--on);border-radius:12px;padding:0 20px;font-weight:600}
 .sec{border:1px solid var(--line);border-radius:12px;padding:0 14px}
+#mic{display:block;width:100%;min-height:54px;margin-top:12px;font-size:18px}
 #mic.on{background:var(--hot);color:#fff;border-color:var(--hot)}
 nav{display:flex;gap:22px;margin:24px 0 4px;border-bottom:1px solid var(--line)}
 nav button{color:var(--mute);border-bottom:3px solid transparent;margin-bottom:-1px;padding:0 1px}
@@ -50,7 +51,8 @@ dialog .row{margin-top:10px;flex-wrap:wrap}.del{color:var(--hot);margin-left:aut
 </style></head><body><main>
 <header><div id="day"></div><div><div id="mon"></div><div id="sum" aria-live="polite"></div></div></header>
 <section class="add"><textarea id="txt" rows="2" aria-label="要記的事" placeholder="例如：明天之前要交照片給客人"></textarea>
-<div class="row"><div id="hint" aria-live="polite"></div><button id="mic" class="sec" hidden>用說的</button><button id="add" class="pri">記下來</button></div></section>
+<div class="row"><div id="hint" aria-live="polite"></div><button id="add" class="sec">記下來</button></div>
+<button id="mic" class="pri" hidden>用說的</button></section>
 <nav><button data-f="todo">還沒完成</button><button data-f="done">已完成</button><button data-f="all">全部</button></nav>
 <div id="list"></div>
 <footer><button id="exp">備份</button><button id="imp">還原</button></footer>
@@ -121,12 +123,12 @@ function hint(){const v=$('txt').value.trim(),h=$('hint');h.textContent='';if(!v
 function add(){const v=$('txt').value.trim();if(!v){$('txt').focus();return}const p=parse(v),i={id:Date.now(),title:p.title,due:p.due,done:0};items.push(i);$('txt').value='';hint();if(f==='done')f='todo';toast('記好了',()=>{items=items.filter(x=>x!==i);save()});save()}
 $('add').onclick=add;$('txt').oninput=hint;$('txt').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();add()}};
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{f=b.dataset.f;render()});
-const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec;
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec,say=false;
 if(SR){$('mic').hidden=false;$('mic').onclick=()=>{if(rec){rec.stop();return}
- const end=()=>{rec=null;$('mic').classList.remove('on');$('mic').textContent='用說的'};
- try{rec=new SR();rec.lang='zh-TW';rec.interimResults=true;rec.onresult=e=>{$('txt').value=[...e.results].map(r=>r[0].transcript).join('');hint()};
- rec.onerror=e=>{if(e.error!=='aborted'&&e.error!=='no-speech')toast('這裡聽不到，請點輸入框，改用鍵盤上的麥克風');end()};rec.onend=end;rec.start();$('mic').classList.add('on');$('mic').textContent='說完了'}
- catch(e){end();toast('請點輸入框，改用鍵盤上的麥克風')}}}
+ const end=()=>{if(!rec)return;rec=null;if(say&&$('txt').value.trim())add();say=false;$('mic').classList.remove('on');$('mic').textContent='用說的'};
+ try{rec=new SR();rec.lang='zh-TW';rec.interimResults=true;say=false;rec.onresult=e=>{say=true;$('txt').value=[...e.results].map(r=>r[0].transcript).join('');hint()};
+ rec.onerror=e=>{if(e.error!=='aborted'&&e.error!=='no-speech')toast('這裡聽不到，請點輸入框，改用鍵盤上的麥克風');if(e.error!=='no-speech')say=false;end()};rec.onend=end;rec.start();$('mic').classList.add('on');$('mic').textContent='正在聽，說完按這裡'}
+ catch(e){say=false;end();toast('請點輸入框，改用鍵盤上的麥克風')}}}
 function edit(i){cur=i;$('et').value=i.title;$('edt').value=i.due||'';$('ed').showModal()}
 function pull(){cur.title=$('et').value.trim()||cur.title;cur.due=$('edt').value||null;save()}
 $('esave').onclick=()=>{pull();$('ed').close()};$('eclose').onclick=()=>$('ed').close();
