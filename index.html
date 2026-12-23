@@ -27,6 +27,7 @@ header{display:flex;align-items:flex-end;gap:14px;margin-bottom:20px}
 .pri{background:var(--main);color:var(--on);border-radius:12px;padding:0 20px;font-weight:600}
 .sec{border:1px solid var(--line);border-radius:12px;padding:0 14px}
 #mic{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:54px;margin-top:12px;font-size:18px}
+#mic.wait{opacity:.6}#mic.on svg{animation:pl 1.1s ease-in-out infinite}@keyframes pl{50%{transform:scale(1.3)}}@media(prefers-reduced-motion:reduce){#mic.on svg{animation:none}}
 #mic.on{background:var(--hot);color:#fff;border-color:var(--hot)}
 nav{display:flex;gap:22px;margin:24px 0 4px;border-bottom:1px solid var(--line)}
 nav button{color:var(--mute);border-bottom:3px solid transparent;margin-bottom:-1px;padding:0 1px}
@@ -176,12 +177,32 @@ $('oka').onclick=()=>show(R.raw,true);$('okn').onclick=()=>$('ok').close();$('ok
 $('okr').onclick=()=>{$('ok').close();if(SR)$('mic').click();else $('txt').focus()};
 $('add').onclick=add;$('txt').oninput=hint;$('txt').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();add()}};
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{f=b.dataset.f;render()});
-const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec,say=false;
-if(SR){$('mic').hidden=false;$('mic').onclick=()=>{if(rec){rec.stop();return}
- const end=()=>{if(!rec)return;rec=null;if(say&&$('txt').value.trim())show($('txt').value.trim());say=false;$('mic').classList.remove('on');$('ml').textContent='用說的'};
- try{rec=new SR();rec.lang='zh-TW';rec.interimResults=true;say=false;rec.onresult=e=>{say=true;$('txt').value=[...e.results].map(r=>r[0].transcript).join('');hint()};
- rec.onerror=e=>{if(e.error!=='aborted'&&e.error!=='no-speech')toast('這裡聽不到，請點輸入框，改用鍵盤上的麥克風');if(e.error!=='no-speech')say=false;end()};rec.onend=end;rec.start();$('mic').classList.add('on');$('ml').textContent='正在聽，說完按這裡'}
- catch(e){say=false;end();toast('請點輸入框，改用鍵盤上的麥克風')}}}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null;
+// 收音：確定開始聽了才顯示「請說」；停頓不會馬上中斷；沒反應會自己重試一次
+let ses=0;
+function mic(state,label){$('mic').className='pri '+state;$('ml').textContent=label}
+function finish(id,msg){if(id!==ses)return;ses++;const o=rec;rec=null;if(o){clearTimeout(o.t);try{o.r.abort()}catch(e){}}mic('','用說的');
+ const v=$('txt').value.trim();if(o&&o.got&&v)show(v);else if(msg)toast(msg)}
+function listen(retry){
+ const id=++ses,o={got:false,live:false};rec=o;mic('wait','準備中，先等一下');
+ const again=()=>{if(id!==ses)return;if(!retry){try{o.r.abort()}catch(e){}clearTimeout(o.t);setTimeout(()=>{if(id===ses)listen(true)},350)}else finish(id,'麥克風沒有反應，請再按一次，或改用鍵盤上的麥克風')};
+ const live=()=>{if(id!==ses||o.live)return;o.live=true;mic('on','請說，我在聽');clearTimeout(o.t);o.t=setTimeout(()=>finish(id,'沒有聽到聲音，請再按一次'),9000)};
+ try{const r=o.r=new SR();r.lang='zh-TW';r.interimResults=true;r.continuous=true;r.maxAlternatives=1;
+  r.onaudiostart=live;r.onstart=()=>{if(!('onaudiostart'in r))live();else setTimeout(live,700)};
+  r.onresult=e=>{if(id!==ses)return;live();const v=[...e.results].map(x=>x[0].transcript).join('').trim();if(!v)return;
+   o.got=true;$('txt').value=v;hint();mic('on','聽到了，說完按這裡');clearTimeout(o.t);o.t=setTimeout(()=>finish(id),2200)};
+  r.onerror=e=>{if(id!==ses)return;if(o.got){finish(id);return}
+   if(e.error==='not-allowed'||e.error==='service-not-allowed')finish(id,'麥克風沒有開放，請改用鍵盤上的麥克風');
+   else if(e.error==='network')finish(id,'現在沒有網路，請改用鍵盤上的麥克風');
+   else if(e.error==='no-speech')finish(id,'沒有聽到聲音，請再按一次');else again()};
+  r.onend=()=>{if(id!==ses)return;if(o.got)finish(id);else again()};
+  o.t=setTimeout(()=>{if(!o.live)again()},3500);r.start()}
+ catch(e){again()}}
+if(SR){$('mic').hidden=false;$('mic').onclick=()=>{
+ if(!rec){$('txt').value='';hint();$('toast').hidden=true;listen(false);return}
+ const id=ses,o=rec;if(!o.live||!o.got){finish(id,o.live?'還沒聽到你說話，請再按一次':'');return}
+ clearTimeout(o.t);mic('wait','整理中');try{o.r.stop()}catch(e){}o.t=setTimeout(()=>finish(id),1200)}; // 有些手機停了不會通知，等一下就自己收尾
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&rec){rec.got=false;finish(ses)}})}
 function edit(i){cur=i;$('et').value=i.title;$('edt').value=i.due||'';$('ed').showModal()}
 function pull(){cur.title=$('et').value.trim()||cur.title;cur.due=$('edt').value||null;save()}
 $('esave').onclick=()=>{pull();$('ed').close()};$('eclose').onclick=()=>$('ed').close();
@@ -201,6 +222,8 @@ function bk(x){$('bkl').textContent=x?'把這段文字存到別的地方，換�
 $('exp').onclick=()=>bk(true);$('imp').onclick=()=>bk(false);$('bclose').onclick=()=>$('bk').close();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){render();hint()}});setInterval(()=>{if($('day').textContent!=new Date().getDate())render()},6e4);
 render();
-if('serviceWorker'in navigator&&/^http/.test(location.protocol))navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker'in navigator&&/^http/.test(location.protocol)){const sw=navigator.serviceWorker,had=!!sw.controller;let nw=false;const go=()=>{if(nw&&!rec&&!$('txt').value&&!document.querySelector('dialog[open]')&&$('toast').hidden)location.reload()};
+ sw.register('sw.js').then(g=>document.addEventListener('visibilitychange',()=>{if(!document.hidden)g.update().catch(()=>{})})).catch(()=>{});
+ sw.addEventListener('controllerchange',()=>{if(had){nw=true;go()}});setInterval(go,3000)}
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 </script></body></html>
